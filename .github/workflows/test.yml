@@ -1,0 +1,51 @@
+name: Template test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tpl: [starter, webview, catalog]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack template files exactly as the app uploads them
+        run: |
+          python3 - <<'PY'
+          import json,os
+          b=json.load(open('bundle.json',encoding='utf8'))
+          for k,v in b.items():
+              t,p=k.split('/',1)
+              if t!='${{ matrix.tpl }}': continue
+              os.makedirs(os.path.dirname(p) or '.',exist_ok=True)
+              open(p,'w',encoding='utf8').write(v)
+          PY
+          rm -f bundle.json build.yml
+          ls -la
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Generate android folder
+        run: flutter create . --platforms=android --project-name app_project --org com.samydev
+      - name: App name and internet permission
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          N=$(cat app_name.txt)
+          sed -i "s#android:label=\"[^\"]*\"#android:label=\"$N\"#" $M
+          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' $M
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - run: ls -l build/app/outputs/flutter-apk/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.tpl }}
+          path: build/app/outputs/flutter-apk/app-release.apk
